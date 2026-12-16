@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>YouTube Downloader</title>
+<style>
+  :root {
+    --bg: #0f1115;
+    --panel: #171a21;
+    --border: #262b36;
+    --text: #e8eaed;
+    --muted: #8b93a3;
+    --accent: #ff4d4d;
+    --accent-hover: #ff6666;
+    --ok: #3ddc84;
+    --err: #ff5c5c;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif;
+    padding: 24px;
+  }
+  .card {
+    width: 100%;
+    max-width: 520px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 28px;
+  }
+  h1 {
+    font-size: 1.25rem;
+    margin: 0 0 4px;
+  }
+  .sub {
+    color: var(--muted);
+    font-size: 0.85rem;
+    margin: 0 0 22px;
+  }
+  label {
+    display: block;
+    font-size: 0.8rem;
+    color: var(--muted);
+    margin: 16px 0 6px;
+  }
+  input[type=text], select {
+    width: 100%;
+    padding: 11px 12px;
+    background: #0d0f14;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    color: var(--text);
+    font-size: 0.95rem;
+    outline: none;
+  }
+  input[type=text]:focus, select:focus { border-color: var(--accent); }
+  select:disabled, input:disabled { opacity: 0.5; }
+  button {
+    width: 100%;
+    margin-top: 20px;
+    padding: 12px;
+    border: none;
+    border-radius: 10px;
+    background: var(--accent);
+    color: #fff;
+    font-size: 0.95rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  button:hover:not(:disabled) { background: var(--accent-hover); }
+  button:disabled { opacity: 0.5; cursor: default; }
+  .row { display: flex; gap: 10px; align-items: center; }
+  .row button { margin-top: 0; }
+  .meta {
+    display: none;
+    margin-top: 18px;
+    padding: 12px;
+    background: #0d0f14;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    font-size: 0.85rem;
+    color: var(--muted);
+  }
+  .meta b { color: var(--text); }
+  .progress-wrap {
+    display: none;
+    margin-top: 18px;
+  }
+  .progress-track {
+    height: 8px;
+    border-radius: 6px;
+    background: #0d0f14;
+    border: 1px solid var(--border);
+    overflow: hidden;
+  }
+  .progress-fill {
+    height: 100%;
+    width: 0%;
+    background: var(--accent);
+    transition: width 0.2s ease;
+  }
+  .progress-text {
+    margin-top: 8px;
+    font-size: 0.8rem;
+    color: var(--muted);
+  }
+  .status {
+    display: none;
+    margin-top: 16px;
+    font-size: 0.88rem;
+    padding: 10px 12px;
+    border-radius: 10px;
+  }
+  .status.ok { display: block; background: rgba(61,220,132,0.1); color: var(--ok); }
+  .status.err { display: block; background: rgba(255,92,92,0.1); color: var(--err); white-space: pre-wrap; }
+  a.save-link {
+    display: none;
+    margin-top: 14px;
+    text-align: center;
+    padding: 12px;
+    border-radius: 10px;
+    background: var(--ok);
+    color: #0f1115;
+    font-weight: 600;
+    text-decoration: none;
+  }
+</style>
+</head>
+<body>
+  <div class="card">
+    <h1>YouTube Downloader</h1>
+    <p class="sub">Встав посилання, обери якість, збережи файл.</p>
+
+    <label for="url">Посилання на відео</label>
+    <div class="row">
+      <input type="text" id="url" placeholder="https://www.youtube.com/watch?v=...">
+    </div>
+
+    <div class="meta" id="meta"></div>
+
+    <label for="quality">Якість</label>
+    <select id="quality" disabled>
+      <option>Спершу встав посилання і натисни "Перевірити"</option>
+    </select>
+
+    <div class="row" style="margin-top:20px; gap:10px;">
+      <button id="checkBtn" style="margin-top:0;">Перевірити</button>
+      <button id="downloadBtn" disabled>Завантажити</button>
+    </div>
+
+    <div class="progress-wrap" id="progressWrap">
+      <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+      <div class="progress-text" id="progressText">Завантаження...</div>
+    </div>
+
+    <div class="status" id="status"></div>
+    <a class="save-link" id="saveLink">Зберегти файл</a>
+  </div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const urlInput = $('url'), qualitySelect = $('quality'), checkBtn = $('checkBtn'),
+      downloadBtn = $('downloadBtn'), meta = $('meta'), progressWrap = $('progressWrap'),
+      progressFill = $('progressFill'), progressText = $('progressText'),
+      status = $('status'), saveLink = $('saveLink');
+
+let pollTimer = null;
+let downloadTriggered = false;
+
+function resetStatus() {
+  status.className = 'status';
+  status.textContent = '';
+  saveLink.style.display = 'none';
+}
+
+checkBtn.addEventListener('click', async () => {
+  const url = urlInput.value.trim();
+  resetStatus();
+  progressWrap.style.display = 'none';
+  if (!url) return;
+
+  checkBtn.disabled = true;
+  checkBtn.textContent = 'Перевіряю...';
+  qualitySelect.disabled = true;
+  downloadBtn.disabled = true;
+  meta.style.display = 'none';
+
+  try {
+    const res = await fetch('/api/formats?url=' + encodeURIComponent(url));
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Помилка');
+
+    qualitySelect.innerHTML = '';
+    for (const opt of data.options) {
+      const o = document.createElement('option');
+      o.value = opt.value;
+      o.textContent = opt.label;
+      qualitySelect.appendChild(o);
+    }
+    qualitySelect.disabled = false;
+    downloadBtn.disabled = false;
+
+    meta.style.display = 'block';
+    meta.innerHTML = '<b>' + data.title + '</b>';
+  } catch (e) {
+    status.className = 'status err';
+    status.textContent = 'Не вдалося отримати відео: ' + e.message;
+  } finally {
+    checkBtn.disabled = false;
+    checkBtn.textContent = 'Перевірити';
+  }
+});
+
+downloadBtn.addEventListener('click', async () => {
+  const url = urlInput.value.trim();
+  const quality = qualitySelect.value;
+  if (!url || !quality) return;
+
+  resetStatus();
+  downloadBtn.disabled = true;
+  checkBtn.disabled = true;
+  progressWrap.style.display = 'block';
+  progressFill.style.width = '0%';
+  progressText.textContent = 'Стартую...';
+  downloadTriggered = false;
+
+  try {
+    const res = await fetch('/api/start', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url, quality }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Помилка запуску');
+
+    pollTimer = setInterval(() => poll(data.job), 700);
+  } catch (e) {
+    progressWrap.style.display = 'none';
+    status.className = 'status err';
+    status.textContent = e.message;
+    downloadBtn.disabled = false;
+    checkBtn.disabled = false;
+  }
+});
+
+async function poll(job) {
+  try {
+    const res = await fetch('/api/progress?job=' + job);
+    const data = await res.json();
+
+    progressFill.style.width = data.percent + '%';
+    if (data.status === 'processing') {
+      progressText.textContent = 'Обробка (з\'єднання відео та аудіо)...';
+    } else {
+      progressText.textContent = data.percent + '%';
+    }
+
+    if (data.status === 'done') {
+      clearInterval(pollTimer);
+      progressText.textContent = 'Готово';
+      status.className = 'status ok';
+      status.textContent = 'Завантажено: ' + data.filename;
+      saveLink.href = '/api/file?job=' + job;
+      saveLink.download = data.filename;
+      saveLink.style.display = 'block';
+      saveLink.textContent = 'Зберегти файл';
+      downloadBtn.disabled = false;
+      checkBtn.disabled = false;
+      if (!downloadTriggered) {
+        downloadTriggered = true;
+        window.location.href = '/api/file?job=' + job;
+      }
+    } else if (data.status === 'error') {
+      clearInterval(pollTimer);
+      progressWrap.style.display = 'none';
+      status.className = 'status err';
+      status.textContent = data.error;
+      downloadBtn.disabled = false;
+      checkBtn.disabled = false;
+    }
+  } catch (e) {
+    clearInterval(pollTimer);
+    status.className = 'status err';
+    status.textContent = 'Втрачено зв\'язок із сервером.';
+    downloadBtn.disabled = false;
+    checkBtn.disabled = false;
+  }
+}
+</script>
+</body>
+</html>
